@@ -1,5 +1,5 @@
 # =============================================================================
-# Song popularity: leakage-corrected stacked ensemble (post-assessment version)
+# Song popularity: stacked ensemble under a stricter validation design (post-assessment)
 #
 # Run from the project root:  Rscript R/run_analysis.R
 #
@@ -10,7 +10,7 @@
 #                      on all rows (outcome and future test rows included), then
 #                      a random 75/25 split and random 5-fold CV.
 #   C_grouped_split    The corrected pipeline: split first, grouped by song_name
-#                      so that repeated entries of the same song cannot appear
+#                      so that rows sharing a song name cannot appear
 #                      in both training and test data; grouped 5-fold CV; and
 #                      imputation (median / mode) re-estimated inside every
 #                      resample from the analysis data only.
