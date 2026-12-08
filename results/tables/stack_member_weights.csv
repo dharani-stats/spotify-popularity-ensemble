@@ -1,0 +1,11 @@
+terms,model,weight,member,design
+knnpre0_mod01_post0,nearest_neighbor,0.07018412177420863,1,A_original_design
+random_forestpre0_mod04_post0,rand_forest,0.5130284374140994,2,A_original_design
+random_forestpre0_mod06_post0,rand_forest,0.607942972591592,3,A_original_design
+random_forestpre0_mod09_post0,rand_forest,0.004131860359027288,1,C_grouped_split
+random_forestpre0_mod06_post0,rand_forest,0.10257519571894282,2,C_grouped_split
+xgboostpre0_mod10_post0,boost_tree,0.10388247344967469,3,C_grouped_split
+xgboostpre0_mod03_post0,boost_tree,0.15300854272994707,4,C_grouped_split
+random_forestpre0_mod07_post0,rand_forest,0.15840902095661663,5,C_grouped_split
+xgboostpre0_mod09_post0,boost_tree,0.2969906602585583,6,C_grouped_split
+random_forestpre0_mod05_post0,rand_forest,0.347063570335217,7,C_grouped_split

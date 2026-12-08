@@ -1,77 +1,106 @@
-# Predicting Song Popularity with a Stacked Ensemble in R
+# Song Popularity Prediction: Finding and Fixing Leakage in a Stacked Ensemble
 
-This project takes a messy Spotify audio-features dataset through to an interpretable predictive model. The steps are:
+This project predicts Spotify song popularity (0–100) from audio features with a tuned stacked ensemble in R. Its main lesson is about **validation**:
 
-- data cleaning;
-- a formal check of *why* values are missing;
-- multiple imputation;
-- a tuned stacked ensemble of four models.
+- The design I submitted as MSc coursework let information from the test set leak into training.
+- The corrected pipeline shows that the true predictive skill is lower.
+- The repository keeps both versions so that the difference can be measured.
 
-It was MSc coursework for Statistical Machine Learning at the University of Strathclyde (2025/26).
+![Test RMSE by design](results/figures/test_rmse_by_design.png)
 
-![Test-set RMSE by model](results/figures/Q3_Fig9_RMSE_Comparison.png)
+## Key findings (post-assessment re-analysis, same data and seed for both designs)
 
-## Key findings
+| | Original coursework design | **Corrected design** |
+|---|---|---|
+| Imputation | MICE fitted on **all** rows, including the outcome and the future test rows, **before** the split | Median/mode imputation re-estimated **inside each resample**, from training data only |
+| Split and CV | Random 75/25 split; random 5-fold CV | Split and CV **grouped by song name** |
+| Test rows whose song also appears in training | **1,432 of 4,323 (33%)** | **0 of 4,320** |
+| Stacked ensemble: test RMSE / R² | 18.66 / 0.223 | **19.82 / 0.130** |
+| Random forest alone: test RMSE / R² | 18.77 / 0.221 | 19.93 / 0.126 |
+| Linear regression baseline: RMSE / R² | 20.78 / 0.037 | 20.95 / 0.029 |
+| Predict the training mean: RMSE | 21.18 | 21.25 |
 
-| | |
-|---|---|
-| **Data** | 12,399 songs after removing 845 exact duplicates. Impossible values were set to missing: durations under 10 s or over 15 min, Acousticness outside [0, 1], negative tempo, and a time signature of 0. |
-| **Missingness is not random** | Songs with missing Energy had much lower popularity: a mean of 32.2 against 53.5 when observed (Welch t = 22.3, p < 2e-16). MCAR was rejected, which supports MAR and the use of MICE. |
-| **Best model** | The stacked ensemble had test RMSE 19.03, R² 0.201 and MAE 14.9 (25% hold-out, 3,102 songs). |
-| **Honest comparison** | The ensemble was only slightly better than a tuned random forest alone (RMSE 19.12, R² 0.200), which dominated the stack. Audio features explain only about 20% of the variation in popularity. |
-| **Drivers** | Permutation importance ranked Instrumentalness, Loudness and Energy highest. Partial dependence showed louder, more danceable, less instrumental tracks predicted as more popular. |
+- **Most of the original design's advantage was leakage.** The dataset has 17,288 distinct rows but only 13,070 distinct song names. Under a random split, a third of the test songs had a copy in the training data. Grouping by song name removes this, and test R² falls from 0.22 to 0.13.
+- **The models still beat simple baselines after correction.** The ensemble cuts RMSE by 6.8% against predicting the mean and by 5.4% against linear regression. Audio features alone explain little of a song's popularity.
+- **The ensemble adds almost nothing over a tuned random forest** (19.82 against 19.93).
 
-## Approach
+> **Earlier numbers retired.** The original coursework reported test RMSE 19.03 and R² 0.201 on a personalised 70% subsample. Those figures came from the leaky design, so they are no longer quoted as the project's result.
 
-1. **Exploration.** Distribution of popularity and a correlation matrix. No single feature has |r| > 0.17 with popularity.
-2. **Cleaning.** Duplicates were removed and out-of-range values recoded to `NA`. Categorical audio features were converted to factors.
-3. **Missing-data analysis.**
-   - Missingness patterns were examined with `VIM` and `naniar`.
-   - A test was run on whether Energy's missingness depends on popularity.
-4. **Multiple imputation.**
-   - `mice`, with m = 5 and 10 iterations.
-   - Predictive mean matching for numeric variables and polytomous regression for categorical ones.
-   - Imputation quality was checked with density overlays, summary statistics, category proportions, and a regression pooled by Rubin's rules.
-5. **Modelling (`tidymodels`).**
-   - A stratified 75/25 split, with 5-fold stratified CV.
-   - Four model types, each tuned over a 15-point Latin hypercube grid: random forest, XGBoost, elastic net and k-nearest neighbours.
-   - A `stacks` meta-learner (regularised linear blend) combined them.
-6. **Interpretation.** XGBoost gain importance, `DALEX` permutation importance and partial dependence profiles. A Kruskal–Wallis test compared popularity across speechiness categories.
+## Missing data
 
-| Model | Test RMSE | Test R² | Test MAE |
-|---|---|---|---|
-| Stacked ensemble | 19.03 | 0.201 | 14.9 |
-| Random forest | 19.12 | 0.200 | 15.0 |
-| XGBoost | 19.59 | 0.154 | 15.4 |
-| KNN | 20.65 | 0.065 | 16.2 |
-| Elastic net | 20.95 | 0.031 | 16.7 |
+- **Missingness is informative.** In the training data, songs with missing Energy have a mean popularity of 31.6, against 53.2 when Energy is observed (Welch t = 23.5, p < 10⁻¹⁰⁰). MCAR is therefore rejected.
+- **Why Energy tops the importance ranking.** Energy is the most important predictor by permutation importance, but much of that importance is a missingness effect. Missing values are imputed with the training median (0.672), so the model learns a sharp dip in predicted popularity at exactly that value. The dip is visible in the partial dependence plot below. An explicit missingness indicator (`step_indicate_na`) would make this effect transparent, and is the natural next step.
+- **Inference.** For inference, as distinct from prediction, MICE (m = 5) and Rubin's rules are still used, now fitted on the training data only. They are saved in `results/tables/pooled_regression_training.csv`.
 
 <p float="left">
-  <img src="results/figures/Q3_Fig11_Permutation_Importance.png" width="49%" />
-  <img src="results/figures/Q2b_Fig4_Missingness_Relationship.png" width="49%" />
+  <img src="results/figures/permutation_importance.png" width="49%" />
+  <img src="results/figures/partial_dependence.png" width="49%" />
 </p>
 
-## Limitations and known issues
+## Methods
 
-- **Imputation before the split (a mild leakage risk).** MICE was fitted on the full dataset, including the outcome and the rows later used for testing. The test metrics may therefore be slightly optimistic. A stricter design would fit the imputation inside the resampling, or on the training rows only.
-- **Only the first imputed dataset was used for modelling.** The model does not carry imputation uncertainty, although the pooled regression in step 4 does.
-- **Hard-coded interpretation lines.** Some of the printed interpretation text (for example the correlation values) is fixed and describes the original run.
-- **Low explanatory power.** An R² of about 0.20 means audio features alone are weak predictors of popularity. Artist, release date and marketing are not in the data.
+1. **Cleaning** (row-wise rules only, so they are safe before splitting):
+   - 1,547 exact duplicates removed;
+   - impossible values set to missing: durations under 10 s or over 15 min, Acousticness outside [0, 1], negative tempo, and a time signature of 0.
+
+   Every count is logged in `results/tables/cleaning_log.csv`.
+2. **Split.** 75/25, grouped by `song_name`. Hyperparameters are tuned with grouped 5-fold CV on the training set only.
+3. **Preprocessing** (a `recipes` recipe re-estimated in every resample): imputation, one-hot encoding, removal of zero-variance features, standardisation, and a correlation filter at 0.95.
+4. **Models** (as in the coursework):
+   - random forest (500 trees)
+   - XGBoost (500 trees)
+   - elastic net
+   - k-NN
+
+   Each is tuned over a 10-point Latin-hypercube space-filling grid (`grid_space_filling`, which replaces the deprecated `grid_latin_hypercube`). The models are combined by a `stacks` regularised linear blend.
+5. **Baselines.** The training mean, and ordinary linear regression.
+6. **Interpretation.** `DALEX` permutation importance (10 permutations) and partial dependence for the four most important numeric predictors, both on the test set.
+
+Every number printed by the script is computed from the data. The coursework script printed some interpretation text with fixed numbers; the new script writes it programmatically to `results/results_summary.md`.
+
+## What changed from the coursework
+
+| Item | Coursework (`original/`) | This version |
+|---|---|---|
+| Data used | A personalised random 70% subsample (module requirement) | All 17,288 cleaned rows |
+| Imputation | MICE on all rows before splitting; first imputed dataset used for modelling | In-fold median/mode for prediction; MICE on training data for inference |
+| Train–test separation | Random | Grouped by song |
+| Baselines | None | Mean and linear regression |
+| Grid function | `grid_latin_hypercube` (deprecated) | `grid_space_filling` |
+| Tests | None | 14 `testthat` checks on the cleaning and metric functions, run by GitHub Actions |
+
+## Limitations
+
+- **Song names are an imperfect identifier.** Different songs can share a title, so grouping by name is conservative, and some near-duplicates may have slightly different titles.
+- **Simple imputation.** Median/mode imputation for prediction is simple. Bagged-tree imputation or missingness indicators may help, but they were not tested here because of computing time.
+- **Smaller grid than the coursework.** The grid is 10 points per model, against 15 in the coursework, to fit the run into about 45 minutes on a 2-core machine.
+- **Missing predictors.** Popularity depends heavily on artist, release date and marketing, none of which are in the data.
+
+## Repository structure
+
+```text
+spotify-popularity-ensemble/
+├── README.md
+├── R/functions.R                 cleaning, metrics and reporting helpers
+├── R/run_analysis.R              full analysis: both designs, baselines, stacking, interpretation, figures
+├── tests/testthat/               unit tests for R/functions.R
+├── results/                      tables, figures, generated summary and session info from the reported run
+├── original/                     the coursework script (paths and personal seed changed) and its figures
+├── data/README.md                data requirements (data not included)
+└── .github/workflows/tests.yml   runs the unit tests on every push
+```
 
 ## Reproducing
 
 1. Place the dataset at `data/song_data.csv` (see [`data/README.md`](data/README.md)).
-2. Install the packages listed at the top of `R/song_popularity_analysis.R`.
-3. From the project root, run `source("R/song_popularity_analysis.R")`. Figures and tables are written to `results/run_output/`.
+2. Install the R packages: tidyverse, tidymodels, stacks, mice, ranger, xgboost, glmnet, kknn, DALEX, DALEXtra, patchwork, testthat.
+3. From the project root, run `Rscript R/run_analysis.R`. The run takes about 45 minutes on 2 cores; set `GRID_SIZE=2` for a quick smoke test.
+4. Run the tests with `Rscript -e 'testthat::test_dir("tests/testthat")'`.
 
-**Verification status.** The code has been reviewed but not re-run for this portfolio version. The figures and numbers above come from the original coursework run, which used a module-issued seed. With the default `SEED`, the 70% subsample and the results will differ slightly. `grid_latin_hypercube()` is deprecated in recent versions of `dials`, and may warn.
-
-## Tools
-
-R, tidyverse, tidymodels (recipes, tune, workflows), stacks, ranger, xgboost, glmnet, kknn, mice, naniar, VIM, DALEX, patchwork.
+**Execution status (8 Dec 2026).** The full analysis ran end-to-end in R 4.6.2 (`results/session_info.txt`), and every number above comes from that run. All 14 unit tests pass.
 
 ## Data
 
-The analysis uses a Spotify song audio-features dataset supplied by the module, with deliberately introduced data-quality problems. It is not redistributed here.
+The analysis uses a Spotify audio-features dataset supplied by the module. It appears to be derived from a public Kaggle song dataset, with data-quality problems deliberately introduced for teaching. It is not redistributed here.
 
-**Author:** Dharani Sree Gandra, MSc Statistics and Data Science, University of Strathclyde.
+**Author:** Dharani Sree Gandra, MSc Statistics and Data Science, University of Strathclyde. The original analysis was MSc Statistical Machine Learning coursework (2025/26); the leakage correction was carried out after assessment.

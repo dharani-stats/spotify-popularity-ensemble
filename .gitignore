@@ -5,3 +5,5 @@ data/*.csv
 results/run_output/
 .DS_Store
 Thumbs.db
+cache/
+results/session_info.txt.bak
