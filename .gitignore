@@ -1,0 +1,7 @@
+.Rhistory
+.RData
+.Rproj.user/
+data/*.csv
+results/run_output/
+.DS_Store
+Thumbs.db
